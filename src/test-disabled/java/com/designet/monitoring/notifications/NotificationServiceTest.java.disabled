@@ -1,0 +1,82 @@
+package com.designet.monitoring.notifications;
+
+import com.designet.monitoring.projects.ProjectService;
+import com.designet.monitoring.users.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+
+import java.util.Optional;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+class NotificationServiceTest {
+
+    @Mock
+    private NotificationRepository notificationRepository;
+    @Mock
+    private NotificationSettingsRepository settingsRepository;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private EmailService emailService;
+    @Mock
+    private SlackService slackService;
+    @Mock
+    private SimpMessagingTemplate messagingTemplate;
+    @Mock
+    private ProjectService projectService;
+
+    @InjectMocks
+    private NotificationService notificationService;
+
+    private NotificationRequest request;
+
+    @BeforeEach
+    void setUp() {
+        request = NotificationRequest.builder()
+                .userId("user123")
+                .projectId("proj123")
+                .title("Test Title")
+                .message("Test Message")
+                .type(NotificationType.IN_APP)
+                .build();
+    }
+
+    @Test
+    void createNotification_ShouldSaveAndDeliverRealTime() {
+        // When
+        notificationService.createNotification(request);
+
+        // Then
+        verify(notificationRepository, times(1)).save(any(Notification.class));
+        verify(messagingTemplate, times(1)).convertAndSendToUser(eq("user123"), anyString(), any(NotificationResponse.class));
+    }
+
+    @Test
+    void checkAndDeliverExternal_ShouldSendEmailWhenEnabled() {
+        // Given
+        NotificationSettings settings = new NotificationSettings();
+        settings.setUserId("user123");
+        settings.setEmailEnabled(true);
+
+        com.designet.monitoring.users.User user = new com.designet.monitoring.users.User();
+        user.setId("user123");
+        user.setEmail("test@test.com");
+
+        when(settingsRepository.findByUserId("user123")).thenReturn(Optional.of(settings));
+        when(userRepository.findById("user123")).thenReturn(Optional.of(user));
+
+        // When
+        notificationService.createNotification(request);
+
+        // Then
+        verify(emailService, times(1)).sendEmail(eq("test@test.com"), anyString(), eq("Test Message"));
+    }
+}
